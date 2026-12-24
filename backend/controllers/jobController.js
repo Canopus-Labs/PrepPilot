@@ -2,6 +2,12 @@ const axios = require("axios");
 const Session = require("../models/Session");
 const JobCache = require("../models/JobCache");
 
+const { fetchFromTheJobsApi } = require("../utils/theJobsApi");
+const PROVIDER = process.env.JOBS_PROVIDER || "adzuna";
+const SAMPLE = PROVIDER === "thejobsapi-sample";
+const USE_JOBS_API = SAMPLE || PROVIDER === "thejobsapi";
+const JOBS_API_COUNTRIES = SAMPLE ? ["us"] : ["us", "gb", "ca", "au", "de"];
+
 const ADZUNA_APP_ID  = process.env.ADZUNA_APP_ID;
 const ADZUNA_API_KEY = process.env.ADZUNA_API_KEY;
 const ADZUNA_COUNTRY = process.env.ADZUNA_COUNTRY || "in";
@@ -59,7 +65,10 @@ async function fetchFromAdzuna(role, country = ADZUNA_COUNTRY) {
 
 exports.getJobs = async (req, res) => {
   try {
-    if (!isAdzunaConfigured()) {
+    if (USE_JOBS_API && !SAMPLE && !process.env.THEJOBSAPI_KEY?.trim()) {
+      return res.status(503).json({ message: "The Jobs API is not configured." });
+    }
+    if (!USE_JOBS_API && (PROVIDER !== "adzuna" || !isAdzunaConfigured())) {
       return res.json({
         jobs: [],
         role: "",
@@ -69,50 +78,57 @@ exports.getJobs = async (req, res) => {
       });
     }
 
-    const userId = req.user._id;
-
-    const latestSession = await Session.findOne({ user: userId })
-      .sort({ createdAt: -1 })
-      .select("role");
-
-    const rawRole = req.query.role || latestSession?.role || "software engineer";
-    const rawCountry = req.query.country || ADZUNA_COUNTRY;
-
-    // Sanitize and bound client-controlled inputs before forming the cache key
-    const role = normalizeRole(rawRole) || "software engineer";
-    const country = normalizeCountry(rawCountry);
-
-    // Validate country against supported Adzuna codes
-    if (!ALLOWED_ADZUNA_COUNTRIES.includes(country)) {
+    // Browse the shared sample first. An exact session title may match nothing.
+    const latestSession = SAMPLE || req.query.role
+      ? null
+      : await Session.findOne({ user: req.user._id })
+          .sort({ createdAt: -1 })
+          .select("role");
+    const role = normalizeRole(req.query.role || latestSession?.role) ||
+      (SAMPLE ? "" : "software engineer");
+    const rawCountry = req.query.country || (USE_JOBS_API ? "us" : ADZUNA_COUNTRY);
+    const country = USE_JOBS_API
+      ? (typeof rawCountry === "string" ? rawCountry.trim().toLowerCase() : "")
+      : normalizeCountry(rawCountry);
+    const countries = USE_JOBS_API ? JOBS_API_COUNTRIES : ALLOWED_ADZUNA_COUNTRIES;
+    if (!countries.includes(country)) {
       return res.status(400).json({
-        message: `Invalid or unsupported country parameter '${rawCountry}'. Supported country codes are: ${ALLOWED_ADZUNA_COUNTRIES.join(", ")}`,
+        message: `Unsupported country. Supported country codes are: ${countries.join(", ")}`,
       });
     }
 
-    const cacheKey = `${role}|${country}`;
-
+    const prefix = USE_JOBS_API ? `${PROVIDER}|` : "";
+    const cacheKey = `${prefix}${role}|${country}`;
     const cached = await JobCache.findOne({ cacheKey });
-    if (cached && Date.now() - cached.fetchedAt.getTime() < CACHE_TTL_MS) {
-      return res.json({ jobs: cached.jobs, role, source: "cache" });
+    const now = new Date();
+    // The sample rotates at midnight UTC, not 24 hours after each request.
+    const fresh = cached && (SAMPLE
+      ? cached.fetchedAt.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
+      : now - cached.fetchedAt < CACHE_TTL_MS);
+    const info = { role, country, provider: PROVIDER };
+    if (fresh) {
+      return res.json({ ...info, jobs: cached.jobs, source: "cache", sampleSize: cached.sampleSize });
     }
 
-    const jobs = await fetchFromAdzuna(role, country);
+    const { jobs, sampleSize } = USE_JOBS_API
+      ? await fetchFromTheJobsApi(role, country, SAMPLE)
+      : { jobs: await fetchFromAdzuna(role, country) };
 
     await JobCache.findOneAndUpdate(
       { cacheKey },
-      { jobs, fetchedAt: new Date() },
+      { jobs, sampleSize, fetchedAt: now },
       { upsert: true, new: true }
     );
 
-    return res.json({ jobs, role, source: "api" });
+    return res.json({ ...info, jobs, sampleSize, source: "api" });
   } catch (err) {
     console.error("[Jobs] getJobs error:", err.message);
-    res.status(500).json({ message: "Failed to fetch jobs" });
+    res.status(500).json({ provider: PROVIDER, message: "Failed to fetch jobs" });
   }
 };
 
 exports.refreshJobCache = async () => {
-  if (!isAdzunaConfigured()) return;
+  if (PROVIDER !== "adzuna" || !isAdzunaConfigured()) return;
   try {
     const roles = await Session.distinct("role", {
       createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },

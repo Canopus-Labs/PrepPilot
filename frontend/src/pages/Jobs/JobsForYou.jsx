@@ -1,6 +1,5 @@
-import React, { useEffect, useState, useContext } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { Briefcase, MapPin, DollarSign, ExternalLink, RefreshCw } from "lucide-react";
-import { UserContext } from "../../context/userContext";
 import axiosInstance from "../../utils/axiosinstance";
 import { API_PATHS } from "../../utils/apiPaths";
 import toast from "react-hot-toast";
@@ -59,7 +58,13 @@ const JobCard = ({ job }) => (
 );
 
 const JobsForYou = () => {
-  const { user } = useContext(UserContext);
+  const request = useRef(0);
+  const [provider, setProvider] = useState("");
+  const [sampleSize, setSampleSize] = useState(null);
+  const sample = provider === "thejobsapi-sample";
+  const countries = provider === "thejobsapi"
+    ? [...COUNTRY_OPTIONS.slice(1), { code: "de", label: "Germany" }]
+    : COUNTRY_OPTIONS;
   const [jobs, setJobs]       = useState([]);
   const [role, setRole]       = useState("");
   const [country, setCountry] = useState("in");
@@ -68,24 +73,36 @@ const JobsForYou = () => {
   const [searchError, setSearchError] = useState("");
 
   const fetchJobs = async (selectedCountry, overrideRole = "") => {
+    const id = ++request.current;
     setLoading(true);
     try {
       const params = { country: selectedCountry };
       if (overrideRole) params.role = overrideRole;
       const res = await axiosInstance.get(API_PATHS.JOBS.GET, { params });
+      if (id !== request.current) return;
+      setProvider(res.data.provider || "");
+      setSampleSize(res.data.sampleSize);
+      setCountry(res.data.country || "in");
       setJobs(res.data.jobs || []);
       setRole(res.data.role || "");
-    } catch (err) {
+    } catch (error) {
+      if (id !== request.current) return;
+      // A plan may allow another country even when the initial US query fails.
+      if (error.response?.data?.provider === "thejobsapi") {
+        setProvider("thejobsapi");
+        setCountry(selectedCountry || "us");
+      }
+      setJobs([]);
       toast.error("Failed to load job listings. Please try again.");
-      console.error(err);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchJobs(country);
-  }, [country]);
+    // Avoid a second metered request when StrictMode replays this effect.
+    if (request.current === 0) fetchJobs();
+  }, []);
 
   const handleCountryChange = (e) => {
     setCountry(e.target.value);
@@ -112,15 +129,11 @@ const JobsForYou = () => {
               Jobs for You
             </h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm md:text-base max-w-2xl leading-relaxed">
-              Real job listings matched to{" "}
-              {role ? (
-                <span className="font-semibold text-violet-600 dark:text-violet-400">
-                  {role}
-                </span>
-              ) : (
-                "your target role"
-              )}{" "}
-              — sourced from Adzuna and refreshed daily.
+              {sample
+                ? `Search a free sample of ${sampleSize} US jobs from The Jobs API, refreshed daily.`
+                : provider
+                ? `Jobs matched to your role from ${provider === "thejobsapi" ? "The Jobs API" : "Adzuna"}.`
+                : "Find jobs that match your target role."}
             </p>
           </div>
 
@@ -137,17 +150,19 @@ const JobsForYou = () => {
                 className="px-3 py-2 text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500 w-40"
               />
               <select
+                aria-label="Country"
+                disabled={sample || loading}
                 value={country}
                 onChange={handleCountryChange}
                 className="px-3 py-2 text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
               >
-                {COUNTRY_OPTIONS.map((c) => (
+                {countries.map((c) => (
                   <option key={c.code} value={c.code}>{c.label}</option>
                 ))}
               </select>
               <button
                 type="submit"
-                disabled={!customRole.trim()}
+                disabled={loading || !customRole.trim()}
                 className="p-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/10 hover:bg-gray-50 dark:hover:bg-white/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 title="Refresh"
               >
@@ -169,7 +184,7 @@ const JobsForYou = () => {
         ) : jobs.length > 0 ? (
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
-              Showing <span className="font-semibold text-gray-900 dark:text-white">{jobs.length}</span> listings for{" "}
+              Showing <span className="font-semibold text-gray-900 dark:text-white">{jobs.length}</span> listings{role && " for "}
               <span className="font-semibold text-violet-600 dark:text-violet-400">{role}</span>
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
@@ -185,7 +200,9 @@ const JobsForYou = () => {
             </div>
             <h3 className="font-bold text-lg mb-2">No listings found</h3>
             <p className="text-gray-500 dark:text-gray-400 text-sm max-w-sm">
-              No jobs matched your current role. Try a different role or country, or start a new interview session to set your target role.
+              {sample
+                ? "Try a shorter title in the US sample, such as engineer."
+                : "No jobs matched your current role. Try a different role or country, or start a new interview session to set your target role."}
             </p>
           </div>
         )}

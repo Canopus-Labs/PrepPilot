@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const JobCacheSchema = new mongoose.Schema({
   cacheKey: { type: String, required: true, unique: true },
+  sampleSize: Number,
   jobs: [
     {
       id: String,
