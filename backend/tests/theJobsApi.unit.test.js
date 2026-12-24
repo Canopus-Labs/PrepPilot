@@ -92,3 +92,11 @@ it("does not serve cached jobs or switch providers without a server key", async 
   expect(cache.findOne).not.toHaveBeenCalled();
   expect(axios.get).not.toHaveBeenCalled();
 });
+
+it("identifies an invalid provider without contacting Adzuna", async () => {
+  vi.stubEnv("JOBS_PROVIDER", "thejobsapi-smaple");
+  const res = await search();
+  expect(res.status).toHaveBeenCalledWith(503);
+  expect(res.json).toHaveBeenCalledWith({ message: expect.stringContaining("JOBS_PROVIDER") });
+  expect(axios.get).not.toHaveBeenCalled();
+});

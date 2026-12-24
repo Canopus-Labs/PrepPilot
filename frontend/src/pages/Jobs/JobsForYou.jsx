@@ -88,9 +88,10 @@ const JobsForYou = () => {
     } catch (error) {
       if (id !== request.current) return;
       // A plan may allow another country even when the initial US query fails.
-      if (error.response?.data?.provider === "thejobsapi") {
-        setProvider("thejobsapi");
-        setCountry(selectedCountry || "us");
+      const failedProvider = error.response?.data?.provider;
+      if (failedProvider === "thejobsapi-sample" || failedProvider === "thejobsapi") {
+        setProvider(failedProvider);
+        setCountry(failedProvider === "thejobsapi-sample" ? "us" : selectedCountry || "us");
       }
       setJobs([]);
       toast.error("Failed to load job listings. Please try again.");
@@ -130,7 +131,7 @@ const JobsForYou = () => {
             </h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm md:text-base max-w-2xl leading-relaxed">
               {sample
-                ? `Search a free sample of ${sampleSize} US jobs from The Jobs API, refreshed daily.`
+                ? `Search a free sample of ${sampleSize == null ? "" : sampleSize + " "}US jobs from The Jobs API, refreshed daily.`
                 : provider
                 ? `Jobs matched to your role from ${provider === "thejobsapi" ? "The Jobs API" : "Adzuna"}.`
                 : "Find jobs that match your target role."}

@@ -6,6 +6,8 @@ const { fetchFromTheJobsApi } = require("../utils/theJobsApi");
 const PROVIDER = process.env.JOBS_PROVIDER || "adzuna";
 const SAMPLE = PROVIDER === "thejobsapi-sample";
 const USE_JOBS_API = SAMPLE || PROVIDER === "thejobsapi";
+const INVALID_PROVIDER = !USE_JOBS_API && PROVIDER !== "adzuna";
+const PROVIDER_ERROR = "Set JOBS_PROVIDER to adzuna, thejobsapi-sample or thejobsapi.";
 const JOBS_API_COUNTRIES = SAMPLE ? ["us"] : ["us", "gb", "ca", "au", "de"];
 
 const ADZUNA_APP_ID  = process.env.ADZUNA_APP_ID;
@@ -65,10 +67,11 @@ async function fetchFromAdzuna(role, country = ADZUNA_COUNTRY) {
 
 exports.getJobs = async (req, res) => {
   try {
+    if (INVALID_PROVIDER) return res.status(503).json({ message: PROVIDER_ERROR });
     if (USE_JOBS_API && !SAMPLE && !process.env.THEJOBSAPI_KEY?.trim()) {
       return res.status(503).json({ message: "The Jobs API is not configured." });
     }
-    if (!USE_JOBS_API && (PROVIDER !== "adzuna" || !isAdzunaConfigured())) {
+    if (!USE_JOBS_API && !isAdzunaConfigured()) {
       return res.json({
         jobs: [],
         role: "",
@@ -128,7 +131,8 @@ exports.getJobs = async (req, res) => {
 };
 
 exports.refreshJobCache = async () => {
-  if (PROVIDER !== "adzuna" || !isAdzunaConfigured()) return;
+  if (INVALID_PROVIDER) return console.error("[JobCron]", PROVIDER_ERROR);
+  if (USE_JOBS_API || !isAdzunaConfigured()) return;
   try {
     const roles = await Session.distinct("role", {
       createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },

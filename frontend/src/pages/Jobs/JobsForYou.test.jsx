@@ -29,3 +29,16 @@ it("requests each account search once and preserves the title on country changes
   await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
   expect(axios.get.mock.calls[1][1].params).toEqual({ role: "Engineer", country: "de" });
 });
+
+it("retries a failed sample load in the US before the sample size is known", async () => {
+  const data = { provider: "thejobsapi-sample" };
+  axios.get.mockClear().mockRejectedValueOnce({ response: { data } })
+    .mockResolvedValueOnce({ data: { ...data, country: "us", sampleSize: 500, jobs: [] } });
+  render(<JobsForYou />);
+  await screen.findByText(/sample of US jobs/);
+  expect(screen.getByLabelText("Country").disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "engineer" } });
+  fireEvent.click(screen.getByTitle("Refresh"));
+  await screen.findByText(/sample of 500 US jobs/);
+  expect(axios.get.mock.calls[1][1].params).toEqual({ role: "engineer", country: "us" });
+});
