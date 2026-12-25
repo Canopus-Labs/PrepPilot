@@ -9,6 +9,7 @@ const JobCacheSchema = new mongoose.Schema({
       title: String,
       company: String,
       location: String,
+      salary_label: String,
       salary_min: Number,
       salary_max: Number,
       description: String,

@@ -5,6 +5,17 @@ const isWebUrl = (value) =>
   URL.canParse(value) &&
   ["http:", "https:"].includes(new URL(value).protocol);
 
+// The existing numeric fields are annual USD. Keep shorter periods in their own units.
+function payLabel(pay) {
+  if (!pay?.currency || !pay.period) return null;
+  const { min, max, currency, period } = pay;
+  if (!(min > 0 || max > 0)) return null;
+  const amount = min > 0 && max > 0
+    ? (min === max ? min : `${min} – ${max}`)
+    : min > 0 ? `From ${min}` : `Up to ${max}`;
+  return `${amount} ${currency}/${period.toLowerCase()}`;
+}
+
 async function fetchFromTheJobsApi(role, country, sample) {
   const params = { limit: 10 };
   if (role) params.title = role;
@@ -41,7 +52,8 @@ async function fetchFromTheJobsApi(role, country, sample) {
       title: job.title,
       company: job.organization || "Unknown",
       location: job.locations?.[0]?.label || (job.remote ? "Remote" : job.country),
-      salary_min: pay?.min ?? null,
+      salary_label: pay ? null : payLabel(job.salary),
+      salary_min: pay?.min > 0 ? pay.min : null,
       salary_max: pay?.max ?? null,
       description: (job.description_text || "").slice(0, 500),
       redirect_url: url,

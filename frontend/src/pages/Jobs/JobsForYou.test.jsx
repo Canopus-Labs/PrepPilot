@@ -6,6 +6,15 @@ import JobsForYou from "./JobsForYou";
 
 vi.mock("../../utils/axiosinstance", () => ({ default: { get: vi.fn() } }));
 
+it("shows the weekly pay label without rounding it to annual thousands", async () => {
+  const job = { id: "12", title: "Engineer", salary_label: "Up to 1200 USD/week" };
+  axios.get.mockResolvedValue({ data: {
+    provider: "thejobsapi-sample", country: "us", sampleSize: 1, jobs: [job],
+  } });
+  render(<JobsForYou />);
+  await screen.findByText("Up to 1200 USD/week");
+});
+
 it("labels the free sample and keeps it US-only", async () => {
   axios.get.mockResolvedValue({
     data: { provider: "thejobsapi-sample", country: "us", sampleSize: 250, jobs: [] },

@@ -29,7 +29,9 @@ const JobCard = ({ job }) => (
         <span className="flex items-center gap-1">
           <MapPin size={12} /> {job.location}
         </span>
-        {(job.salary_min || job.salary_max) && (
+        {job.salary_label ? (
+          <span>{job.salary_label}</span>
+        ) : (job.salary_min || job.salary_max) && (
           <span className="flex items-center gap-1">
             <DollarSign size={12} />
             {job.salary_min && job.salary_max

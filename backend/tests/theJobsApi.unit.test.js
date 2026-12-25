@@ -52,6 +52,19 @@ it("browses the US sample without credentials or a role", async () => {
   }));
 });
 
+it("keeps weekly ceilings separate from annual dollar amounts", async () => {
+  const salary = { min: 0, max: 1200, period: "WEEK", currency: "USD" };
+  axios.get.mockResolvedValueOnce({ data: { sample: { size: 2 }, jobs: [
+    { ...posting, salary },
+    { ...posting, id: 13, salary: { ...salary, period: "YEAR", max: 90000 } },
+  ] } });
+  const res = await search();
+  expect(res.json.mock.calls[0][0].jobs).toMatchObject([
+    { salary_label: "Up to 1200 USD/week", salary_min: null, salary_max: null },
+    { salary_label: null, salary_min: null, salary_max: 90000 },
+  ]);
+});
+
 it("rejects a non-US sample query before accessing the cache or provider", async () => {
   const res = await search({ country: "de" });
   expect(res.status).toHaveBeenCalledWith(400);
